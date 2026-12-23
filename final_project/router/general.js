@@ -1,7 +1,24 @@
 const express = require('express');
+const axios = require('axios');
 let books = require("./booksdb.js");
 let users = require("./auth_users.js").users;
 const public_users = express.Router();
+
+// The book data is served by this app's data endpoint and is retrieved over
+// HTTP with Axios (async/await) so every route handles success and error cases.
+const BOOKS_DATA_URL = process.env.BOOKS_DATA_URL || 'http://localhost:5000/books-data';
+
+async function getBooks() {
+  try {
+    const response = await axios.get(BOOKS_DATA_URL, { timeout: 5000 });
+    if (!response.data) {
+      throw new Error('Empty book data');
+    }
+    return response.data;
+  } catch (error) {
+    throw new Error('Unable to retrieve book data: ' + error.message);
+  }
+}
 
 public_users.post("/register", (req, res) => {
   const username = req.body.username;
@@ -17,43 +34,73 @@ public_users.post("/register", (req, res) => {
   return res.status(200).json({ message: "User successfully registered" });
 });
 
-// Get the book list available in the shop
-public_users.get('/', function (req, res) {
+// Data source for the shop (the book data itself)
+public_users.get('/books-data', function (req, res) {
   return res.status(200).json(books);
 });
 
-// Get book details based on ISBN
-public_users.get('/isbn/:isbn', function (req, res) {
-  const isbn = req.params.isbn;
-  const book = books[isbn];
-  if (book) {
-    return res.status(200).json(book);
+// Get the book list available in the shop
+public_users.get('/', async function (req, res) {
+  try {
+    const allBooks = await getBooks();
+    return res.status(200).json(allBooks);
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
   }
-  return res.status(404).json({ message: "Book not found" });
+});
+
+// Get book details based on ISBN
+public_users.get('/isbn/:isbn', async function (req, res) {
+  const isbn = req.params.isbn;
+  try {
+    const allBooks = await getBooks();
+    const book = allBooks[isbn];
+    if (book) {
+      return res.status(200).json(book);
+    }
+    return res.status(404).json({ message: "Book not found" });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
 });
 
 // Get book details based on author
-public_users.get('/author/:author', function (req, res) {
+public_users.get('/author/:author', async function (req, res) {
   const author = req.params.author.toLowerCase();
-  const filtered = Object.values(books).filter(b => b.author.toLowerCase() === author);
-  return res.status(200).json(filtered);
+  try {
+    const allBooks = await getBooks();
+    const filtered = Object.values(allBooks).filter(b => b.author.toLowerCase() === author);
+    return res.status(200).json(filtered);
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
 });
 
 // Get all books based on title
-public_users.get('/title/:title', function (req, res) {
+public_users.get('/title/:title', async function (req, res) {
   const title = req.params.title.toLowerCase();
-  const filtered = Object.values(books).filter(b => b.title.toLowerCase() === title);
-  return res.status(200).json(filtered);
+  try {
+    const allBooks = await getBooks();
+    const filtered = Object.values(allBooks).filter(b => b.title.toLowerCase() === title);
+    return res.status(200).json(filtered);
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
 });
 
 // Get book review
-public_users.get('/review/:isbn', function (req, res) {
+public_users.get('/review/:isbn', async function (req, res) {
   const isbn = req.params.isbn;
-  const book = books[isbn];
-  if (!book) {
-    return res.status(404).json({ message: "Book not found" });
+  try {
+    const allBooks = await getBooks();
+    const book = allBooks[isbn];
+    if (!book) {
+      return res.status(404).json({ message: "Book not found" });
+    }
+    return res.status(200).json(book.reviews);
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
   }
-  return res.status(200).json(book.reviews);
 });
 
 module.exports.general = public_users;
